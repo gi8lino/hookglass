@@ -3,7 +3,7 @@ module github.com/gi8lino/hookglass
 go 1.27.3
 
 require (
-	github.com/containeroo/appkit v0.11.1
+	github.com/containeroo/appkit v0.12.0
 	github.com/containeroo/httpkit v0.3.0
 	github.com/containeroo/tinyflags v0.14.0
 	github.com/stretchr/testify v1.12.1
