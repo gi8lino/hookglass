@@ -1,0 +1,12 @@
+# Sign the method, escaped path, timestamp and raw body separated by newlines.
+hmac:
+  enabled: true
+  secret-env: WEBHOOK_SECRET
+  algorithm: sha256
+  signature-header: X-Signature
+  signature-prefix: "sha256="
+  signature-encoding: hex
+  message-format: "{method}\n{path}\n{timestamp}\n{body}"
+  timestamp-header: X-Timestamp
+  timestamp-format: unix
+  max-age: 5m

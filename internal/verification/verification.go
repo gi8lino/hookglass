@@ -10,10 +10,10 @@ import (
 	"github.com/gi8lino/hookglass/internal/config"
 )
 
-// Verifier authenticates request headers and the original body bytes.
+// Verifier authenticates an HTTP request and its original body bytes.
 type Verifier interface {
 	// Valid reports whether a request satisfies the configured verification scheme.
-	Valid(http.Header, []byte, time.Time) bool
+	Valid(*http.Request, []byte, time.Time) bool
 }
 
 // Routes contains optional verification for each protected endpoint.

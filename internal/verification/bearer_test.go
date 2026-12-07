@@ -21,83 +21,83 @@ func TestBearer(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"Bearer my-token"}}
-		assert.True(t, verifier.Valid(header, nil, time.Time{}))
+		assert.True(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("lowercase", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"bearer my-token"}}
-		assert.True(t, verifier.Valid(header, nil, time.Time{}))
+		assert.True(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("wrong_scheme", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"Basic my-token"}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("wrong_token", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"Bearer wrong"}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("empty_token", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"Bearer "}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("extra_token", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"Bearer my-token extra"}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("double_space", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"Bearer  my-token"}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("no_scheme", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"my-token"}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("unicode_whitespace", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"Bearer my-token "}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("control", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"Bearer my\x7ftoken"}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("duplicate", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"Authorization": {"Bearer my-token", "Bearer my-token"}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("absent", func(t *testing.T) {
 		t.Parallel()
 
-		assert.False(t, verifier.Valid(http.Header{}, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{}, nil, time.Time{}))
 	})
 }
 

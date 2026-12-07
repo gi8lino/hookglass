@@ -24,35 +24,35 @@ func TestHeader(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"X-Api-Key": {"top-secret"}}
-		assert.True(t, verifier.Valid(header, nil, time.Time{}))
+		assert.True(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("wrong", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"X-Api-Key": {"wrong"}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("empty", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"X-Api-Key": {""}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("duplicate", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{"X-Api-Key": {"top-secret", "top-secret"}}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 
 	t.Run("absent", func(t *testing.T) {
 		t.Parallel()
 
 		header := http.Header{}
-		assert.False(t, verifier.Valid(header, nil, time.Time{}))
+		assert.False(t, verifier.Valid(&http.Request{Header: header}, nil, time.Time{}))
 	})
 }
 

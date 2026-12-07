@@ -38,7 +38,7 @@ type HMAC struct {
 	SignaturePrefix string `yaml:"signature-prefix"`
 	// SignatureEncoding determines how the digest is represented.
 	SignatureEncoding string `yaml:"signature-encoding"`
-	// MessageFormat combines literal text with raw body and timestamp placeholders.
+	// MessageFormat combines literal text with body and optional request component placeholders.
 	MessageFormat string `yaml:"message-format"`
 	// TimestampHeader carries the signed timestamp, when configured.
 	TimestampHeader string `yaml:"timestamp-header"`

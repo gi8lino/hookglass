@@ -19,8 +19,8 @@ type bearerVerifier struct {
 }
 
 // Valid checks one bearer credential without exposing the token.
-func (v bearerVerifier) Valid(headers http.Header, _ []byte, _ time.Time) bool {
-	values := headers.Values("Authorization")
+func (v bearerVerifier) Valid(r *http.Request, _ []byte, _ time.Time) bool {
+	values := r.Header.Values("Authorization")
 	if len(values) != 1 {
 		return false
 	}

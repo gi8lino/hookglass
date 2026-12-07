@@ -103,11 +103,11 @@ func assertValidSignature(t *testing.T, options Options, message, body []byte, t
 	if options.TimestampHeader != "" {
 		headers.Set(options.TimestampHeader, timestamp)
 	}
-	assert.True(t, verifier.Valid(headers, body, now), "valid signature rejected")
-	assert.False(t, verifier.Valid(headers, append(append([]byte(nil), body...), '!'), now), "modified body accepted")
+	assert.True(t, verifier.Valid(&http.Request{Header: headers}, body, now), "valid signature rejected")
+	assert.False(t, verifier.Valid(&http.Request{Header: headers}, append(append([]byte(nil), body...), '!'), now), "modified body accepted")
 
 	headers.Set(options.SignatureHeader, options.SignaturePrefix+"00")
-	assert.False(t, verifier.Valid(headers, body, now), "invalid signature accepted")
+	assert.False(t, verifier.Valid(&http.Request{Header: headers}, body, now), "invalid signature accepted")
 }
 
 // TestFreshTimestamp verifies timestamp encodings and replay boundaries.
@@ -363,10 +363,10 @@ func TestTimestampTampering(t *testing.T) {
 	headers := http.Header{}
 	headers.Set("X-Signature", hex.EncodeToString(mac.Sum(nil)))
 	headers.Set("X-Timestamp", strconv.FormatInt(now.Unix(), 10))
-	assert.True(t, verifier.Valid(headers, body, now))
+	assert.True(t, verifier.Valid(&http.Request{Header: headers}, body, now))
 
 	headers.Set("X-Timestamp", strconv.FormatInt(now.Add(-2*time.Minute).Unix(), 10))
-	assert.False(t, verifier.Valid(headers, body, now))
+	assert.False(t, verifier.Valid(&http.Request{Header: headers}, body, now))
 }
 
 // TestDuplicateHeaders rejects ambiguous HMAC signature and timestamp headers.
@@ -392,15 +392,15 @@ func TestDuplicateHeaders(t *testing.T) {
 	headers := http.Header{}
 	headers.Set("X-Signature", signature)
 	headers.Set("X-Timestamp", timestamp)
-	assert.True(t, verifier.Valid(headers, []byte("hello"), now))
+	assert.True(t, verifier.Valid(&http.Request{Header: headers}, []byte("hello"), now))
 
 	headers.Add("X-Signature", signature)
-	assert.False(t, verifier.Valid(headers, []byte("hello"), now), "duplicate signatures accepted")
+	assert.False(t, verifier.Valid(&http.Request{Header: headers}, []byte("hello"), now), "duplicate signatures accepted")
 
 	headers.Del("X-Signature")
 	headers.Set("X-Signature", signature)
 	headers.Add("X-Timestamp", timestamp)
-	assert.False(t, verifier.Valid(headers, []byte("hello"), now), "duplicate timestamps accepted")
+	assert.False(t, verifier.Valid(&http.Request{Header: headers}, []byte("hello"), now), "duplicate timestamps accepted")
 }
 
 // TestNewCopiesSecret ensures the verifier owns its signing key.

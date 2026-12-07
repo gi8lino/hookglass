@@ -43,9 +43,22 @@ type Options struct {
 type pieceKind uint8
 
 const (
+	// literalPiece writes configured text verbatim.
 	literalPiece pieceKind = iota
+	// bodyPiece writes the original body bytes.
 	bodyPiece
+	// timestampPiece writes the original timestamp header value.
 	timestampPiece
+	// methodPiece writes the request method.
+	methodPiece
+	// pathPiece writes the escaped URL path.
+	pathPiece
+	// queryPiece writes the raw query string.
+	queryPiece
+	// requestTargetPiece writes the escaped path and query.
+	requestTargetPiece
+	// hostPiece writes the request host, including any port.
+	hostPiece
 )
 
 // piece represents one compiled signed-message segment.
@@ -136,7 +149,7 @@ func New(secret []byte, options Options) (verifier *Verifier, err error) {
 	}, nil
 }
 
-// compileMessage parses literal segments and body/timestamp placeholders once at startup.
+// compileMessage parses literal segments and request placeholders once at startup.
 func compileMessage(format string) (parts []piece, usesTimestamp bool, err error) {
 	bodyCount := 0
 	for format != "" {
@@ -177,6 +190,16 @@ func compileMessage(format string) (parts []piece, usesTimestamp bool, err error
 		case "timestamp":
 			usesTimestamp = true
 			parts = append(parts, piece{kind: timestampPiece})
+		case "method":
+			parts = append(parts, piece{kind: methodPiece})
+		case "path":
+			parts = append(parts, piece{kind: pathPiece})
+		case "query":
+			parts = append(parts, piece{kind: queryPiece})
+		case "request-target":
+			parts = append(parts, piece{kind: requestTargetPiece})
+		case "host":
+			parts = append(parts, piece{kind: hostPiece})
 		default:
 			return nil, false, fmt.Errorf("unsupported message placeholder %q", name)
 		}
@@ -191,9 +214,9 @@ func compileMessage(format string) (parts []piece, usesTimestamp bool, err error
 	return parts, usesTimestamp, nil
 }
 
-// Valid checks timestamp freshness and authenticates the original request bytes.
-func (v *Verifier) Valid(headers http.Header, body []byte, now time.Time) bool {
-	signatures := headers.Values(v.signatureHeader)
+// Valid checks timestamp freshness and authenticates the configured request components and original body bytes.
+func (v *Verifier) Valid(r *http.Request, body []byte, now time.Time) bool {
+	signatures := r.Header.Values(v.signatureHeader)
 	if len(signatures) != 1 {
 		return false
 	}
@@ -220,7 +243,7 @@ func (v *Verifier) Valid(headers http.Header, body []byte, now time.Time) bool {
 
 	var timestamp string
 	if v.timestampHeader != "" {
-		timestamps := headers.Values(v.timestampHeader)
+		timestamps := r.Header.Values(v.timestampHeader)
 		if len(timestamps) != 1 {
 			return false
 		}
@@ -240,6 +263,16 @@ func (v *Verifier) Valid(headers http.Header, body []byte, now time.Time) bool {
 			_, _ = mac.Write(body)
 		case timestampPiece:
 			_, _ = mac.Write([]byte(timestamp))
+		case methodPiece:
+			_, _ = mac.Write([]byte(r.Method))
+		case pathPiece:
+			_, _ = mac.Write([]byte(r.URL.EscapedPath()))
+		case queryPiece:
+			_, _ = mac.Write([]byte(r.URL.RawQuery))
+		case requestTargetPiece:
+			_, _ = mac.Write([]byte(r.URL.RequestURI()))
+		case hostPiece:
+			_, _ = mac.Write([]byte(r.Host))
 		}
 	}
 

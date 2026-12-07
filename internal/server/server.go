@@ -59,7 +59,7 @@ func receive(maxBodyBytes int64, verifier verification.Verifier, logger *slog.Lo
 			return
 		}
 
-		if verifier != nil && !verifier.Valid(r.Header, body, time.Now()) {
+		if verifier != nil && !verifier.Valid(r, body, time.Now()) {
 			http.Error(w, "verification failed", http.StatusUnauthorized)
 			return
 		}

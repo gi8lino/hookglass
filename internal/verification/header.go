@@ -20,8 +20,8 @@ type headerVerifier struct {
 }
 
 // Valid checks that exactly one header has the configured value.
-func (v headerVerifier) Valid(headers http.Header, _ []byte, _ time.Time) bool {
-	values := headers.Values(v.name)
+func (v headerVerifier) Valid(r *http.Request, _ []byte, _ time.Time) bool {
+	values := r.Header.Values(v.name)
 	if len(values) != 1 {
 		return false
 	}

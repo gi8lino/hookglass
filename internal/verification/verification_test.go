@@ -58,7 +58,7 @@ func TestBuild(t *testing.T) {
 		require.NoError(t, err)
 		header := http.Header{}
 		header.Set("X-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
-		assert.True(t, routes.HMAC.Valid(header, body, time.Now()))
+		assert.True(t, routes.HMAC.Valid(&http.Request{Header: header}, body, time.Now()))
 	})
 
 	t.Run("missing_secret", func(t *testing.T) {

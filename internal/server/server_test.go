@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gi8lino/hookglass/internal/config"
 	"github.com/gi8lino/hookglass/internal/hmacverify"
 	"github.com/gi8lino/hookglass/internal/verification"
 	"github.com/stretchr/testify/assert"
@@ -266,6 +268,47 @@ type testHeaderVerifier struct {
 }
 
 // Valid checks the expected test header.
-func (v testHeaderVerifier) Valid(headers http.Header, _ []byte, _ time.Time) bool {
-	return headers.Get(v.name) == v.value
+func (v testHeaderVerifier) Valid(r *http.Request, _ []byte, _ time.Time) bool {
+	return r.Header.Get(v.name) == v.value
+}
+
+func TestCustomHMACConfiguration(t *testing.T) {
+	// Environment variables are process-wide, so this test must not run in parallel.
+	t.Setenv("WEBHOOK_SECRET", "secret")
+	settings, err := config.Load("../../examples/custom-hmac.yaml")
+	require.NoError(t, err)
+	require.Equal(t, "{method}\n{path}\n{timestamp}\n{body}", settings.HMAC.MessageFormat)
+
+	verifiers, err := verification.Build(settings)
+	require.NoError(t, err)
+
+	var output bytes.Buffer
+	server := New("127.0.0.1:8080", settings.MaxBodyBytes, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
+	body := `{"hello":"world"}`
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+
+	mac := hmac.New(sha256.New, []byte("secret"))
+	_, err = mac.Write([]byte("POST\n/hmac\n" + timestamp + "\n" + body))
+	require.NoError(t, err)
+
+	request := httptest.NewRequest(http.MethodPost, "/hmac?unsigned=1", strings.NewReader(body))
+	request.Header.Set("X-Timestamp", timestamp)
+	request.Header.Set("X-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	response := httptest.NewRecorder()
+	server.Handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusNoContent, response.Code)
+	assert.Contains(t, output.String(), "verified=true")
+
+	output.Reset()
+	mac.Reset()
+	_, err = mac.Write([]byte("POST\n/other\n" + timestamp + "\n" + body))
+	require.NoError(t, err)
+
+	request = httptest.NewRequest(http.MethodPost, "/hmac", strings.NewReader(body))
+	request.Header.Set("X-Timestamp", timestamp)
+	request.Header.Set("X-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	response = httptest.NewRecorder()
+	server.Handler.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusUnauthorized, response.Code)
+	assert.Empty(t, output.String())
 }

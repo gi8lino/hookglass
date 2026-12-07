@@ -98,16 +98,70 @@ Each verification route is optional and **only registered when `enabled: true`**
 | `hmac`   | `signature-header`   | Header containing the provided signature.                                                      |
 | `hmac`   | `signature-prefix`   | Optional literal prefix, e.g. `v1=` or `sha256=`.                                              |
 | `hmac`   | `signature-encoding` | `hex` or standard padded `base64`.                                                             |
-| `hmac`   | `message-format`     | Literals plus `{body}` exactly once and optional `{timestamp}`.                                |
+| `hmac`   | `message-format`     | Literal text and request placeholders (see below).                                             |
 | `hmac`   | `timestamp-header`   | Header holding the signed timestamp.                                                           |
 | `hmac`   | `timestamp-format`   | `unix`, `unix-ms`, or `rfc3339`.                                                               |
 | `hmac`   | `max-age`            | Duration such as `5m` required with `{timestamp}`.                                             |
 
 `/header` and `/bearer` accept exactly one matching credential header and reject duplicates. Bearer scheme matching is case-insensitive. Header and token comparisons use constant-time digest comparison. The request body is logged **only after** authentication succeeds.
 
-For `/hmac`, the original raw body bytes are used in signature calculation before any parsing or formatting. Timestamp validation enforces a freshness window but **does not prevent replays within the window**. Signature formats with compound headers (such as Stripe) still require provider-specific parsing.
+### HMAC message format
 
-Examples are available under [`examples/`](examples/): `snitch.yaml`, `warden.yaml`, `github.yaml`, `slack.yaml`, `header.yaml`, and `bearer.yaml`.
+Set `hmac.message-format` to the exact message signed by the sender. Placeholders can appear in any order, with literal prefixes or separators between them. `{body}` must occur exactly once so the payload is always authenticated; all other placeholders are optional. Unknown placeholders and malformed braces are rejected at startup.
+
+| Placeholder        | Value                                                       |
+| ------------------ | ----------------------------------------------------------- |
+| `{body}`           | Original body bytes, without parsing or re-encoding.        |
+| `{timestamp}`      | Original value of the configured timestamp header.          |
+| `{method}`         | HTTP method exactly as received, e.g. `POST`.               |
+| `{path}`           | Escaped URL path, without the query string (e.g. `/hmac`).  |
+| `{query}`          | Raw query string, without `?`; empty when absent.           |
+| `{request-target}` | Escaped URL path and raw query, including `?` when present. |
+| `{host}`           | Request host, including the port if present.                |
+
+URL components preserve escaping and query parameter order; they are not decoded, sorted, or normalized by the verifier. The host is taken from the HTTP request, not from forwarded headers. If a reverse proxy rewrites the path, host or query, the signature must match the request as received by Hookglass. The `/hmac` endpoint still accepts only `POST`.
+
+Example formats (YAML double quotes interpret `\n` as a newline):
+
+```yaml
+# GitHub: raw body only.
+message-format: "{body}"
+
+# Snitch and Warden: timestamp and body.
+message-format: "{timestamp}.{body}"
+
+# Custom: method, path, timestamp and body.
+message-format: "{method}\n{path}\n{timestamp}\n{body}"
+
+# Custom: method, path including query, and body.
+message-format: "{method}\n{request-target}\n{body}"
+```
+
+Choose only one `message-format` in your configuration. Use unambiguous separators matching the sender's protocol. Include `timestamp-header`, `timestamp-format` and `max-age` only when `{timestamp}` is used. Timestamp validation enforces a freshness window but **does not prevent replays within the window**. Signature formats with compound headers (such as Stripe) still require provider-specific parsing.
+
+To try the custom scheme:
+
+```sh
+export WEBHOOK_SECRET='replace-me'
+make run HOOKGLASS_ASSIGNED_PORT=8080 CONFIG=examples/custom-hmac.yaml
+```
+
+In another terminal (with the same secret):
+
+```sh
+export WEBHOOK_SECRET='replace-me'
+body='{"hello":"world"}'
+timestamp=$(date +%s)
+signature=$(printf '%s\n%s\n%s\n%s' POST /hmac "$timestamp" "$body" |
+  openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" -hex | awk '{print $NF}')
+curl -i http://127.0.0.1:8080/hmac \
+  -H 'Content-Type: application/json' \
+  -H "X-Timestamp: $timestamp" \
+  -H "X-Signature: sha256=$signature" \
+  --data-binary "$body"
+```
+
+Examples are available under [`examples/`](examples/): `snitch.yaml`, `warden.yaml`, `github.yaml`, `slack.yaml`, `custom-hmac.yaml`, `header.yaml`, and `bearer.yaml`.
 
 ## Project layout
 
