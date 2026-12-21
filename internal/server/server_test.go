@@ -26,7 +26,7 @@ func TestEcho(t *testing.T) {
 
 	var output bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&output, nil))
-	server := New("127.0.0.1:8080", 100, verification.Routes{}, logger)
+	server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100}, verification.Routes{}, logger)
 	request := httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(`{"ip":"203.0.113.10"}`))
 	request.Header.Set("Authorization", "Bearer secret-token")
 	request.Header.Set("X-Warden-Signature", "sensitive-signature")
@@ -56,7 +56,7 @@ func TestHMAC(t *testing.T) {
 	require.NoError(t, err)
 
 	var output bytes.Buffer
-	server := New("127.0.0.1:8080", 100, verification.Routes{HMAC: verifier}, slog.New(slog.NewTextHandler(&output, nil)))
+	server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100, HistoryLimit: 2, ResponseCode: 202}, verification.Routes{HMAC: verifier}, slog.New(slog.NewTextHandler(&output, nil)))
 	body := "hello"
 
 	unsigned := httptest.NewRequest(http.MethodPost, "/hmac", strings.NewReader(body))
@@ -64,6 +64,7 @@ func TestHMAC(t *testing.T) {
 	server.Handler.ServeHTTP(response, unsigned)
 	require.Equal(t, http.StatusUnauthorized, response.Code)
 	assert.Empty(t, output.String())
+	assert.JSONEq(t, "[]", exchange(server.Handler, "GET", "/requests", "").Body.String())
 
 	mac := hmac.New(sha256.New, []byte("secret"))
 	_, err = mac.Write([]byte(body))
@@ -73,7 +74,11 @@ func TestHMAC(t *testing.T) {
 	signed.Header.Set("X-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	response = httptest.NewRecorder()
 	server.Handler.ServeHTTP(response, signed)
-	require.Equal(t, http.StatusNoContent, response.Code)
+	require.Equal(t, http.StatusAccepted, response.Code)
+	history := exchange(server.Handler, "GET", "/requests", "").Body.String()
+	assert.Contains(t, history, `"path":"/hmac"`)
+	assert.Contains(t, history, `"body":"hello"`)
+	assert.NotContains(t, history, "sha256=")
 	assert.Contains(t, output.String(), "verified=true")
 	assert.Contains(t, output.String(), "hello")
 }
@@ -82,7 +87,7 @@ func TestHMAC(t *testing.T) {
 func TestDisabledHMAC(t *testing.T) {
 	t.Parallel()
 
-	server := New("127.0.0.1:8080", 64, verification.Routes{}, slog.Default())
+	server := New("127.0.0.1:8080", Options{MaxBodyBytes: 64}, verification.Routes{}, slog.Default())
 	request := httptest.NewRequest(http.MethodPost, "/hmac", nil)
 	response := httptest.NewRecorder()
 	server.Handler.ServeHTTP(response, request)
@@ -94,7 +99,7 @@ func TestBodyLimit(t *testing.T) {
 	t.Parallel()
 
 	var output bytes.Buffer
-	server := New("127.0.0.1:8080", 4, verification.Routes{}, slog.New(slog.NewTextHandler(&output, nil)))
+	server := New("127.0.0.1:8080", Options{MaxBodyBytes: 4}, verification.Routes{}, slog.New(slog.NewTextHandler(&output, nil)))
 	request := httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader("12345"))
 	response := httptest.NewRecorder()
 	server.Handler.ServeHTTP(response, request)
@@ -107,7 +112,7 @@ func TestHealth(t *testing.T) {
 	t.Parallel()
 
 	var output bytes.Buffer
-	server := New("127.0.0.1:8080", 100, verification.Routes{}, slog.New(slog.NewTextHandler(&output, nil)))
+	server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100}, verification.Routes{}, slog.New(slog.NewTextHandler(&output, nil)))
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	response := httptest.NewRecorder()
 	server.Handler.ServeHTTP(response, request)
@@ -119,7 +124,7 @@ func TestHealth(t *testing.T) {
 func TestOptionalRoutes(t *testing.T) {
 	t.Parallel()
 
-	server := New("127.0.0.1:8080", 100, verification.Routes{}, slog.Default())
+	server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100}, verification.Routes{}, slog.Default())
 
 	t.Run("/hmac", func(t *testing.T) {
 		t.Parallel()
@@ -168,7 +173,7 @@ func TestHeaderAndBearer(t *testing.T) {
 			t.Parallel()
 
 			var output bytes.Buffer
-			server := New("127.0.0.1:8080", 100, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
+			server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100}, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
 			request := httptest.NewRequest(http.MethodPost, "/header", strings.NewReader("hello"))
 			response := httptest.NewRecorder()
 			server.Handler.ServeHTTP(response, request)
@@ -181,7 +186,7 @@ func TestHeaderAndBearer(t *testing.T) {
 			t.Parallel()
 
 			var output bytes.Buffer
-			server := New("127.0.0.1:8080", 100, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
+			server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100}, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
 			request := httptest.NewRequest(http.MethodPost, "/header", strings.NewReader("hello"))
 			request.Header.Set("X-API-Key", "incorrect")
 			response := httptest.NewRecorder()
@@ -195,7 +200,7 @@ func TestHeaderAndBearer(t *testing.T) {
 			t.Parallel()
 
 			var output bytes.Buffer
-			server := New("127.0.0.1:8080", 100, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
+			server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100}, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
 			request := httptest.NewRequest(http.MethodPost, "/header", strings.NewReader("hello"))
 			request.Header.Set("X-API-Key", "test-key")
 			response := httptest.NewRecorder()
@@ -219,7 +224,7 @@ func TestHeaderAndBearer(t *testing.T) {
 			t.Parallel()
 
 			var output bytes.Buffer
-			server := New("127.0.0.1:8080", 100, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
+			server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100}, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
 			request := httptest.NewRequest(http.MethodPost, "/bearer", strings.NewReader("hello"))
 			response := httptest.NewRecorder()
 			server.Handler.ServeHTTP(response, request)
@@ -232,7 +237,7 @@ func TestHeaderAndBearer(t *testing.T) {
 			t.Parallel()
 
 			var output bytes.Buffer
-			server := New("127.0.0.1:8080", 100, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
+			server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100}, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
 			request := httptest.NewRequest(http.MethodPost, "/bearer", strings.NewReader("hello"))
 			request.Header.Set("Authorization", "incorrect")
 			response := httptest.NewRecorder()
@@ -246,7 +251,7 @@ func TestHeaderAndBearer(t *testing.T) {
 			t.Parallel()
 
 			var output bytes.Buffer
-			server := New("127.0.0.1:8080", 100, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
+			server := New("127.0.0.1:8080", Options{MaxBodyBytes: 100}, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
 			request := httptest.NewRequest(http.MethodPost, "/bearer", strings.NewReader("hello"))
 			request.Header.Set("Authorization", "Bearer test-token")
 			response := httptest.NewRecorder()
@@ -283,7 +288,7 @@ func TestCustomHMACConfiguration(t *testing.T) {
 	require.NoError(t, err)
 
 	var output bytes.Buffer
-	server := New("127.0.0.1:8080", settings.MaxBodyBytes, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
+	server := New("127.0.0.1:8080", Options{MaxBodyBytes: settings.MaxBodyBytes}, verifiers, slog.New(slog.NewTextHandler(&output, nil)))
 	body := `{"hello":"world"}`
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 

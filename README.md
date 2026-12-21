@@ -2,21 +2,62 @@
 
 **A small webhook echo server with optional HMAC, header, and Bearer verification.**
 
-Hookglass accepts HTTP requests, logs accepted webhook bodies using Go's default `slog` logger, and responds with `204 No Content`. It is designed for local development and integration testing, not as a production webhook ingestion service.
+Hookglass accepts HTTP requests, logs accepted webhook bodies using Go's default `slog` logger, and responds with `204 No Content` by default. It is designed for local development and integration testing, not as a production webhook ingestion service.
 
 ## Endpoints
 
-| Method | Path       | Behavior                                                                                |
-| ------ | ---------- | --------------------------------------------------------------------------------------- |
-| `POST` | `/echo`    | Logs requests without authentication; always enabled.                                   |
-| `POST` | `/hmac`    | Verifies a configurable HMAC signature and optional timestamp before logging; optional. |
-| `POST` | `/header`  | Requires a specific header with an exact configured value; optional.                    |
-| `POST` | `/bearer`  | Requires `Authorization: Bearer <token>`; optional.                                     |
-| `GET`  | `/healthz` | Returns `204` without logging.                                                          |
+| Method   | Path        | Behavior                                                                                |
+| -------- | ----------- | --------------------------------------------------------------------------------------- |
+| `POST`   | `/echo`     | Logs requests without authentication; always enabled.                                   |
+| `POST`   | `/hmac`     | Verifies a configurable HMAC signature and optional timestamp before logging; optional. |
+| `POST`   | `/header`   | Requires a specific header with an exact configured value; optional.                    |
+| `POST`   | `/bearer`   | Requires `Authorization: Bearer <token>`; optional.                                     |
+| `GET`    | `/healthz`  | Returns `204` without logging.                                                          |
+| `GET`    | `/requests` | Lists captured requests oldest first when history is enabled.                           |
+| `DELETE` | `/requests` | Clears the history and returns `204` when enabled.                                      |
 
 Protected endpoints return `401` on failed verification. Oversized bodies return `413`. By default, request bodies are limited to **64 KiB**. Authentication credentials, signature values, and arbitrary request headers are **not logged**. A verified request body is logged verbatim, so it may still contain sensitive data.
 
 **Security:** `/echo` is _always unauthenticated_, even when other verification routes are enabled. Bind Hookglass to loopback or a trusted development network; **do not expose it to the public Internet**.
+
+## Request history and response codes
+
+Use these options to inspect deliveries and simulate webhook failures in integration tests.
+
+| Flag                | Environment variable         | Default | Behavior                                                                                   |
+| ------------------- | ---------------------------- | ------- | ------------------------------------------------------------------------------------------ |
+| `--history-enabled` | `HOOKGLASS__HISTORY_ENABLED` | `false` | Enables both history routes.                                                               |
+| `--history-limit`   | `HOOKGLASS__HISTORY_LIMIT`   | `100`   | Retains the newest N accepted requests across all routes. Must be positive.                |
+| `--response-code`   | `HOOKGLASS__RESPONSE_CODE`   | `204`   | Returns a fixed status from 200 through 599 with an empty body for every accepted webhook. |
+
+**Anyone who can reach the listener can read or clear history when enabled**, even if verification protects incoming webhooks. Use loopback or an isolated test network. History excludes headers and query strings. Bodies can contain secrets and are also logged. Clearing history does not erase logs.
+
+Start Hookglass with a simulated temporary failure.
+
+```sh
+go run ./cmd/hookglass --history-enabled --history-limit=10 --response-code=503
+```
+
+Send a request from another terminal, inspect the captured JSON body and reset the history.
+
+```sh
+curl -i -d '{"status":"missing"}' http://127.0.0.1:8080/echo
+curl -s http://127.0.0.1:8080/requests
+curl -i -X DELETE http://127.0.0.1:8080/requests
+```
+
+```json
+[
+  {
+    "timestamp": "2026-12-21T14:00:00Z",
+    "method": "POST",
+    "path": "/echo",
+    "body": "{\"status\":\"missing\"}"
+  }
+]
+```
+
+The body is a UTF-8 string. Parse it separately for JSON webhooks. History starts empty (`[]`) on every process start. Hookglass records each accepted attempt before sending the configured status, including retries. Failed verification and oversized bodies are never recorded and retain their original error codes. Health and history endpoints ignore the configured response code.
 
 ## Quick start
 
@@ -53,7 +94,7 @@ curl -i http://127.0.0.1:8080/bearer -X POST \
 
 ## Configuration
 
-Use `--config=path/to/config.yaml` for verification settings and `--listen-address=:8080` to override the listening address. The listen address is a CLI/environment setting, not a YAML field. Without a configuration file, only `/echo` and `/healthz` are registered; running the binary directly defaults to `127.0.0.1:8080`.
+Use `--config=path/to/config.yaml` for verification settings and `--listen-address=:8080` to override the listening address. The listen address is a CLI/environment setting, not a YAML field. Without a configuration file or request history, only `/echo` and `/healthz` are registered; running the binary directly defaults to `127.0.0.1:8080`.
 
 Hookglass uses [tinyflags](https://github.com/containeroo/tinyflags). Flags can also be set through `HOOKGLASS__CONFIG` and `HOOKGLASS__LISTEN_ADDRESS` environment variables (command-line flags take precedence). The former `LISTEN_ADDR` environment override has been replaced by `HOOKGLASS__LISTEN_ADDRESS`.
 

@@ -62,9 +62,17 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 		"hmac_enabled", verifiers.HMAC != nil,
 		"header_enabled", verifiers.Header != nil,
 		"bearer_enabled", verifiers.Bearer != nil,
+		"history_enabled", flags.HistoryEnabled,
+		"response_code", flags.ResponseCode,
 		"version", version,
 	)
-	handler := server.New(flags.ListenAddress, cfg.MaxBodyBytes, verifiers, logger)
+
+	options := server.Options{MaxBodyBytes: cfg.MaxBodyBytes, ResponseCode: flags.ResponseCode}
+	if flags.HistoryEnabled {
+		options.HistoryLimit = flags.HistoryLimit
+	}
+
+	handler := server.New(flags.ListenAddress.String(), options, verifiers, logger)
 	if err := grace.RunServer(ctx, handler, logger); err != nil {
 		logger.ErrorContext(ctx, "HTTP server failed",
 			"event", "app_failed",
